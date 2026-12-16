@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Weather &amp; Travel AI Dashboard</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --surface: rgba(255, 255, 255, 0.06);
+      --border: rgba(255, 255, 255, 0.12);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-2: #6366f1;
+      --success: #22c55e;
+      --warn: #f59e0b;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at 15% 15%, #172554 0%, #0b1220 55%, #060a14 100%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 24px 16px 48px;
+    }
+
+    .container {
+      max-width: 1040px;
+      margin: 0 auto;
+    }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 20px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    input[type="text"] {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 14px;
+      width: 210px;
+      outline: none;
+    }
+
+    input[type="text"]:focus {
+      border-color: var(--accent);
+    }
+
+    button {
+      border: none;
+      border-radius: 10px;
+      padding: 10px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.12s ease, opacity 0.15s ease;
+    }
+
+    button:hover { opacity: 0.92; }
+    button:active { transform: scale(0.98); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #fff;
+    }
+
+    .btn-email {
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #fff;
+    }
+
+    .quick-cities {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+
+    .chip {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .chip:hover {
+      color: var(--text);
+      border-color: var(--accent);
+    }
+
+    .grid-main {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+
+    @media (max-width: 820px) {
+      .grid-main { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      backdrop-filter: blur(12px);
+    }
+
+    .hero {
+      background: linear-gradient(135deg, rgba(37, 99, 235, 0.38), rgba(14, 165, 233, 0.22));
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 18px;
+    }
+
+    .hero-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .city-name { font-size: 22px; font-weight: 700; }
+    .date-text { font-size: 13px; color: #cbd5e1; margin-top: 4px; }
+    .temp-row { display: flex; align-items: center; gap: 14px; }
+    .temp-big { font-size: 54px; font-weight: 800; line-height: 1; }
+    .emoji-big { font-size: 48px; }
+    .cond-sub { font-size: 15px; color: #e2e8f0; margin-top: 6px; }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+
+    .metric-box {
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+    }
+
+    .metric-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .metric-val { font-size: 22px; font-weight: 700; margin-top: 6px; }
+
+    .alert-box {
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      color: #fde68a;
+      border-radius: 14px;
+      padding: 14px 16px;
+      margin-bottom: 16px;
+      font-size: 14px;
+    }
+
+    .alert-ok {
+      background: rgba(34, 197, 94, 0.12);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      color: #bbf7d0;
+    }
+
+    .section-title {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .guidance-body {
+      font-size: 14px;
+      line-height: 1.7;
+      color: #e2e8f0;
+    }
+
+    .forecast-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+      gap: 10px;
+    }
+
+    .day-card {
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      text-align: center;
+    }
+
+    .day-name { font-size: 13px; font-weight: 600; color: #cbd5e1; }
+    .day-emoji { font-size: 26px; margin: 8px 0 4px; }
+    .day-cond { font-size: 12px; color: var(--muted); min-height: 30px; }
+    .day-temps { font-size: 14px; font-weight: 700; margin-top: 6px; }
+    .day-rain { font-size: 12px; color: var(--accent); margin-top: 4px; }
+
+    .toast {
+      margin-top: 12px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      display: none;
+    }
+    .toast.show { display: block; }
+    .toast.ok { background: rgba(34, 197, 94, 0.18); border: 1px solid #22c55e; color: #bbf7d0; }
+    .toast.err { background: rgba(239, 68, 68, 0.18); border: 1px solid #ef4444; color: #fecaca; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="topbar">
+      <div class="brand">🌤️ Weather &amp; Travel AI Dashboard</div>
+      <div class="controls">
+        <input id="cityInput" type="text" placeholder="Enter city (e.g. Chennai)" />
+        <button class="btn-primary" id="searchBtn">Check Weather</button>
+        <button class="btn-email" id="emailBtn">Send Email Report</button>
+      </div>
+    </div>
+
+    <div class="quick-cities">
+      <button class="chip" data-city="">Coimbatore (Default)</button>
+      <button class="chip" data-city="Chennai">Chennai</button>
+      <button class="chip" data-city="Bengaluru">Bengaluru</button>
+      <button class="chip" data-city="Madurai">Madurai</button>
+      <button class="chip" data-city="Mumbai">Mumbai</button>
+    </div>
+
+    <div id="statusToast" class="toast"></div>
+    <div id="alertBox" class="alert-box alert-ok" style="margin-top: 14px;">Loading weather data...</div>
+
+    <div class="grid-main">
+      <div class="card hero">
+        <div class="hero-top">
+          <div>
+            <div class="city-name" id="cityName">Coimbatore, Tamil Nadu</div>
+            <div class="date-text" id="dateText">--</div>
+          </div>
+          <div class="date-text" id="sunTimes">Sunrise -- / Sunset --</div>
+        </div>
+        <div class="temp-row">
+          <div class="emoji-big" id="heroEmoji">☀️</div>
+          <div>
+            <div class="temp-big" id="heroTemp">--°C</div>
+            <div class="cond-sub" id="heroCond">Loading...</div>
+          </div>
+        </div>
+        <div class="cond-sub" id="minMaxText">Min --°C / Max --°C</div>
+      </div>
+
+      <div class="card">
+        <div class="section-title">Today's Metrics</div>
+        <div class="metrics-grid">
+          <div class="metric-box">
+            <div class="metric-label">Humidity</div>
+            <div class="metric-val" id="humidityVal">--%</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Wind Speed</div>
+            <div class="metric-val" id="windVal">-- km/h</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Rain Probability</div>
+            <div class="metric-val" id="rainVal">--%</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Max UV Index</div>
+            <div class="metric-val" id="uvVal">--</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom: 16px;">
+      <div class="section-title">
+        <span>AI Travel Guidance</span>
+        <span style="font-size: 12px; color: var(--muted);" id="recipientBadge">Recipient: --</span>
+      </div>
+      <div class="guidance-body" id="guidanceBody">Loading guidance...</div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">7-Day Forecast</div>
+      <div class="forecast-grid" id="forecastGrid"></div>
+    </div>
+  </div>
+
+  <script>
+    let activeCityQuery = "";
+
+    function showToast(msg, isOk) {
+      const el = document.getElementById("statusToast");
+      el.textContent = msg;
+      el.className = "toast show " + (isOk ? "ok" : "err");
+    }
+
+    async function loadWeather(city = "") {
+      activeCityQuery = city;
+      const btn = document.getElementById("searchBtn");
+      btn.disabled = true;
+      btn.textContent = "Loading...";
+
+      try {
+        const url = city ? `/api/weather?city=${encodeURIComponent(city)}` : "/api/weather";
+        const res = await fetch(url);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to load weather");
+
+        document.getElementById("cityName").textContent = data.city;
+        document.getElementById("dateText").textContent = data.updated_at;
+        document.getElementById("sunTimes").textContent = `🌅 ${data.sunrise}  •  🌇 ${data.sunset}`;
+        document.getElementById("heroEmoji").textContent = data.emoji;
+        document.getElementById("heroTemp").textContent = `${data.temperature}°C`;
+        document.getElementById("heroCond").textContent = `${data.condition} • Feels like ${data.feels_like}°C`;
+        document.getElementById("minMaxText").textContent = `Today: Min ${data.temp_min}°C / Max ${data.temp_max}°C`;
+
+        document.getElementById("humidityVal").textContent = `${data.humidity}%`;
+        document.getElementById("windVal").textContent = `${data.wind_speed} km/h`;
+        document.getElementById("rainVal").textContent = `${data.rain_prob}%`;
+        document.getElementById("uvVal").textContent = data.uv_max;
+        document.getElementById("recipientBadge").textContent = `Gmail: ${data.receiver_email || "Not set"}`;
+        document.getElementById("guidanceBody").innerHTML = data.guidance_html;
+
+        const alertBox = document.getElementById("alertBox");
+        if (data.alerts && data.alerts.length) {
+          alertBox.className = "alert-box";
+          alertBox.innerHTML = "⚠️ <strong>Weather Alert:</strong> " + data.alerts.join(" • ");
+        } else {
+          alertBox.className = "alert-box alert-ok";
+          alertBox.textContent = "✅ No severe weather alerts for today.";
+        }
+
+        const grid = document.getElementById("forecastGrid");
+        grid.innerHTML = data.forecast.map(d => `
+          <div class="day-card">
+            <div class="day-name">${d.day}</div>
+            <div class="day-emoji">${d.emoji}</div>
+            <div class="day-cond">${d.condition}</div>
+            <div class="day-temps">${d.min}° / ${d.max}°C</div>
+            <div class="day-rain">💧 ${d.rain}% rain</div>
+          </div>
+        `).join("");
+      } catch (err) {
+        showToast(err.message, false);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Check Weather";
+      }
+    }
+
+    async function sendEmailNow() {
+      const btn = document.getElementById("emailBtn");
+      btn.disabled = true;
+      btn.textContent = "Sending...";
+      try {
+        const res = await fetch("/api/send-email", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ city: activeCityQuery })
+        });
+        const data = await res.json();
+        showToast(data.message || data.error, res.ok && data.ok);
+      } catch (err) {
+        showToast("Failed to send email: " + err.message, false);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Send Email Report";
+      }
+    }
+
+    document.getElementById("searchBtn").addEventListener("click", () => {
+      loadWeather(document.getElementById("cityInput").value.trim());
+    });
+    document.getElementById("cityInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") loadWeather(e.target.value.trim());
+    });
+    document.getElementById("emailBtn").addEventListener("click", sendEmailNow);
+    document.querySelectorAll(".chip").forEach(chip => {
+      chip.addEventListener("click", () => {
+        const c = chip.getAttribute("data-city");
+        document.getElementById("cityInput").value = c;
+        loadWeather(c);
+      });
+    });
+
+    loadWeather("");
+  </script>
+</body>
+</html>
