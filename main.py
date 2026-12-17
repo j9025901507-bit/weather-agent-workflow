@@ -398,6 +398,12 @@ def send_email(html_body, location_label=LOCATION_NAME, recipient=RECEIVER_EMAIL
 
         print(f"[{_now_hms()}] Email sent successfully to {target_email}.")
         return True
+    except smtplib.SMTPAuthenticationError as exc:
+        print(
+            f"Gmail SMTP authentication failed ({exc.smtp_code}): "
+            "check SENDER_EMAIL and ensure SENDER_PASSWORD is a valid 16-letter Google App Password."
+        )
+        return False
     except Exception as exc:
         print(f"Gmail SMTP error ({type(exc).__name__}): {exc}")
         return False
