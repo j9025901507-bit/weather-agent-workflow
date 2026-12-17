@@ -241,11 +241,11 @@ def fetch_top_news(feeds, count=2, category_label="News"):
 
 # -------- HTML EMAIL BUILDER --------
 def _render_news_cards(stories, empty_message):
-    """Render a list of news story dicts as responsive HTML cards."""
+    """Render a list of news story dicts as email-safe dark UI cards."""
     if not stories:
         return (
-            '<div style="background:#fef2f2; border:1px solid #fecaca; border-radius:10px; '
-            f'padding:14px; color:#991b1b; font-size:14px;">{html.escape(empty_message)}</div>'
+            '<div style="background-color:#2a1215; border:1px solid #7f1d1d; border-radius:12px; '
+            f'padding:14px; color:#fecaca; font-size:14px;">{html.escape(empty_message)}</div>'
         )
 
     cards = []
@@ -256,27 +256,31 @@ def _render_news_cards(stories, empty_message):
         url = html.escape(story["url"], quote=True)
         cards.append(
             f"""
-            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:14px 16px; margin-bottom:12px;">
-              <div style="font-size:12px; font-weight:600; color:#2563eb; text-transform:uppercase; letter-spacing:0.04em;">
-                #{idx} &bull; {source}
-              </div>
-              <div style="font-size:15px; font-weight:700; color:#0f172a; margin:6px 0;">
-                <a href="{url}" style="color:#0f172a; text-decoration:none;">{headline}</a>
-              </div>
-              <p style="margin:0 0 10px 0; font-size:13px; line-height:1.55; color:#475569;">
-                {desc}
-              </p>
-              <a href="{url}" style="display:inline-block; font-size:13px; font-weight:600; color:#1d4ed8; text-decoration:none;">
-                Read full article &rarr;
-              </a>
-            </div>
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%; border-collapse:separate; background-color:#162033; border:1px solid #293548; border-radius:12px; margin-bottom:12px;">
+              <tr>
+                <td style="padding:16px;">
+                  <div style="font-size:11px; font-weight:700; color:#38bdf8; text-transform:uppercase; letter-spacing:0.6px; margin-bottom:6px;">
+                    #{idx} &bull; {source}
+                  </div>
+                  <div style="font-size:15px; font-weight:700; line-height:1.4; margin:0 0 8px 0;">
+                    <a href="{url}" style="color:#f8fafc; text-decoration:none;">{headline}</a>
+                  </div>
+                  <p style="margin:0 0 12px 0; font-size:13px; line-height:1.55; color:#cbd5e1;">
+                    {desc}
+                  </p>
+                  <a href="{url}" style="display:inline-block; background-color:#1d4ed8; color:#ffffff; font-size:12px; font-weight:600; text-decoration:none; padding:8px 14px; border-radius:8px;">
+                    Read full article &rarr;
+                  </a>
+                </td>
+              </tr>
+            </table>
             """
         )
     return "".join(cards)
 
 
 def build_email_html(weather, international_news, indian_news):
-    """Build one responsive HTML email combining weather, international, and Indian news."""
+    """Build one mobile-friendly UI-styled HTML email for weather and news."""
     location = html.escape(str(weather["location"]))
     observed_at = html.escape(str(weather["datetime"]))
     condition = html.escape(str(weather["condition"]))
@@ -285,8 +289,8 @@ def build_email_html(weather, international_news, indian_news):
     weather_error_html = ""
     if weather.get("error"):
         weather_error_html = (
-            '<div style="background:#fff7ed; border-left:4px solid #f59e0b; padding:10px 12px; '
-            f'margin-bottom:12px; font-size:13px; color:#9a3412;">{html.escape(weather["error"])}</div>'
+            '<div style="background-color:#451a03; border-left:4px solid #f59e0b; padding:10px 12px; '
+            f'border-radius:8px; margin-bottom:14px; font-size:13px; color:#fde68a;">{html.escape(weather["error"])}</div>'
         )
 
     intl_html = _render_news_cards(
@@ -305,69 +309,84 @@ def build_email_html(weather, international_news, indian_news):
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   </head>
-  <body style="font-family:'Segoe UI', Arial, sans-serif; background:#f1f5f9; margin:0; padding:16px; color:#1e293b;">
-    <div style="max-width:640px; margin:0 auto; background:#ffffff; border-radius:14px; overflow:hidden; box-shadow:0 4px 18px rgba(15,23,42,0.08);">
-      <div style="background:linear-gradient(135deg,#1d4ed8,#0284c7); color:#ffffff; padding:24px;">
-        <div style="font-size:13px; opacity:0.9;">{location}</div>
-        <h1 style="margin:6px 0 4px 0; font-size:22px; font-weight:700;">Daily Weather &amp; News Briefing</h1>
-        <div style="font-size:13px; opacity:0.9;">{observed_at}</div>
-      </div>
+  <body style="font-family:'Segoe UI', Arial, sans-serif; background-color:#070d1a; margin:0; padding:16px; color:#f8fafc;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:640px; margin:0 auto; background-color:#0f172a; border:1px solid #1e293b; border-radius:16px; overflow:hidden;">
+      <tr>
+        <td style="background:linear-gradient(135deg,#1d4ed8,#0284c7); background-color:#1d4ed8; color:#ffffff; padding:24px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+            <tr>
+              <td>
+                <span style="display:inline-block; background-color:rgba(255,255,255,0.18); color:#e0f2fe; font-size:11px; font-weight:700; padding:4px 10px; border-radius:999px; letter-spacing:0.5px; text-transform:uppercase;">
+                  Live Briefing
+                </span>
+                <div style="font-size:20px; font-weight:700; margin-top:10px; color:#ffffff;">{location}</div>
+                <div style="font-size:13px; color:#dbeafe; margin-top:4px;">{observed_at}</div>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding-top:18px;">
+                <span style="font-size:42px; font-weight:800; color:#ffffff; vertical-align:middle;">{emoji} {weather['temperature']} °C</span>
+                <div style="font-size:15px; color:#e0f2fe; margin-top:6px;">{condition}</div>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
 
-      <div style="padding:22px 24px;">
-        <h2 style="margin:0 0 12px 0; font-size:17px; color:#0f172a; border-bottom:2px solid #e2e8f0; padding-bottom:6px;">
-          Current Weather
-        </h2>
-        {weather_error_html}
-        <table style="width:100%; border-collapse:collapse; margin-bottom:22px;">
-          <thead>
-            <tr style="background:#f8fafc;">
-              <th style="padding:10px; border:1px solid #e2e8f0; text-align:left; font-size:13px; color:#475569;">Metric</th>
-              <th style="padding:10px; border:1px solid #e2e8f0; text-align:left; font-size:13px; color:#475569;">Current Value</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px;">Location</td>
-              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px; font-weight:600;">{location}</td>
-            </tr>
-            <tr>
-              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px;">Date &amp; Time</td>
-              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px;">{observed_at}</td>
-            </tr>
-            <tr>
-              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px;">Temperature</td>
-              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px; font-weight:700; color:#1d4ed8;">{weather['temperature']} °C</td>
-            </tr>
-            <tr>
-              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px;">Weather Condition</td>
-              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px;">{emoji} {condition}</td>
-            </tr>
-            <tr>
-              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px;">Humidity</td>
-              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px;">{weather['humidity']} %</td>
-            </tr>
-            <tr>
-              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px;">Wind Speed</td>
-              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px;">{weather['wind_speed']} km/h</td>
-            </tr>
-          </tbody>
-        </table>
+      <tr>
+        <td style="padding:20px;">
+          <div style="font-size:16px; font-weight:700; color:#f8fafc; margin-bottom:12px; padding-bottom:8px; border-bottom:1px solid #1e293b;">
+            Current Weather
+          </div>
+          {weather_error_html}
 
-        <h2 style="margin:0 0 12px 0; font-size:17px; color:#0f172a; border-bottom:2px solid #e2e8f0; padding-bottom:6px;">
-          International News
-        </h2>
-        {intl_html}
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%; margin-bottom:20px;">
+            <tr>
+              <td width="50%" style="padding:0 6px 10px 0; vertical-align:top;">
+                <div style="background-color:#162033; border:1px solid #293548; border-radius:12px; padding:14px;">
+                  <div style="font-size:11px; color:#94a3b8; text-transform:uppercase; letter-spacing:0.5px;">Temperature</div>
+                  <div style="font-size:20px; font-weight:700; color:#38bdf8; margin-top:6px;">{weather['temperature']} °C</div>
+                </div>
+              </td>
+              <td width="50%" style="padding:0 0 10px 6px; vertical-align:top;">
+                <div style="background-color:#162033; border:1px solid #293548; border-radius:12px; padding:14px;">
+                  <div style="font-size:11px; color:#94a3b8; text-transform:uppercase; letter-spacing:0.5px;">Condition</div>
+                  <div style="font-size:18px; font-weight:700; color:#f8fafc; margin-top:6px;">{emoji} {condition}</div>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td width="50%" style="padding:0 6px 0 0; vertical-align:top;">
+                <div style="background-color:#162033; border:1px solid #293548; border-radius:12px; padding:14px;">
+                  <div style="font-size:11px; color:#94a3b8; text-transform:uppercase; letter-spacing:0.5px;">Humidity</div>
+                  <div style="font-size:20px; font-weight:700; color:#f8fafc; margin-top:6px;">{weather['humidity']} %</div>
+                </div>
+              </td>
+              <td width="50%" style="padding:0 0 0 6px; vertical-align:top;">
+                <div style="background-color:#162033; border:1px solid #293548; border-radius:12px; padding:14px;">
+                  <div style="font-size:11px; color:#94a3b8; text-transform:uppercase; letter-spacing:0.5px;">Wind Speed</div>
+                  <div style="font-size:20px; font-weight:700; color:#f8fafc; margin-top:6px;">{weather['wind_speed']} km/h</div>
+                </div>
+              </td>
+            </tr>
+          </table>
 
-        <h2 style="margin:20px 0 12px 0; font-size:17px; color:#0f172a; border-bottom:2px solid #e2e8f0; padding-bottom:6px;">
-          Indian News
-        </h2>
-        {india_html}
+          <div style="font-size:16px; font-weight:700; color:#f8fafc; margin-bottom:12px; padding-bottom:8px; border-bottom:1px solid #1e293b;">
+            &#127757; International News <span style="font-size:12px; color:#94a3b8; font-weight:400;">&bull; Top 2</span>
+          </div>
+          {intl_html}
 
-        <p style="margin:20px 0 0 0; font-size:12px; color:#64748b; text-align:center;">
-          Automated Daily Weather &amp; News Briefing
-        </p>
-      </div>
-    </div>
+          <div style="font-size:16px; font-weight:700; color:#f8fafc; margin:20px 0 12px 0; padding-bottom:8px; border-bottom:1px solid #1e293b;">
+            &#127470;&#127475; Indian News <span style="font-size:12px; color:#94a3b8; font-weight:400;">&bull; Top 2</span>
+          </div>
+          {india_html}
+
+          <div style="margin-top:20px; padding-top:14px; border-top:1px solid #1e293b; font-size:12px; color:#64748b; text-align:center;">
+            Automated Daily Weather &amp; News Briefing &bull; Coimbatore, India
+          </div>
+        </td>
+      </tr>
+    </table>
   </body>
 </html>
 """
