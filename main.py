@@ -1,5 +1,6 @@
 import argparse
 import html
+import io
 import json
 import os
 import re
@@ -13,26 +14,42 @@ from email.mime.text import MIMEText
 from pathlib import Path
 
 import requests
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
 # Load environment variables from .env when running locally
 load_dotenv()
 
+# Optional fallback if a user stored dotenv lines in a single GitHub Secret named WEATHER
+_WEATHER_SECRET_RAW = (os.getenv("WEATHER_ENV") or "").strip()
+_WEATHER_SECRET_MAP = dotenv_values(stream=io.StringIO(_WEATHER_SECRET_RAW)) if "=" in _WEATHER_SECRET_RAW else {}
+
+
+def _get_config(key, default=""):
+    """Read config from env var first, falling back to WEATHER_ENV dotenv block or default."""
+    val = os.getenv(key)
+    if val is not None and val.strip():
+        return val.strip()
+    fallback = _WEATHER_SECRET_MAP.get(key)
+    if fallback is not None and str(fallback).strip():
+        return str(fallback).strip()
+    return default
+
+
 # -------- CONFIGURATION --------
-LOCATION_NAME = os.getenv("LOCATION_NAME") or "Coimbatore, Tamil Nadu, India"
-LATITUDE = float(os.getenv("LATITUDE") or "11.0168")
-LONGITUDE = float(os.getenv("LONGITUDE") or "76.9558")
+LOCATION_NAME = _get_config("LOCATION_NAME", "Coimbatore, Tamil Nadu, India")
+LATITUDE = float(_get_config("LATITUDE", "11.0168"))
+LONGITUDE = float(_get_config("LONGITUDE", "76.9558"))
 
-GROQ_API_KEY = (os.getenv("GROQ_API_KEY") or "").strip()
-GROQ_MODEL = os.getenv("GROQ_MODEL") or "openai/gpt-oss-20b"
+GROQ_API_KEY = _get_config("GROQ_API_KEY")
+GROQ_MODEL = _get_config("GROQ_MODEL", "openai/gpt-oss-20b")
 
-SMTP_SERVER = os.getenv("SMTP_SERVER") or "smtp.gmail.com"
-SMTP_PORT = int(os.getenv("SMTP_PORT") or "587")
-SENDER_EMAIL = (os.getenv("SENDER_EMAIL") or "").strip()
-SENDER_PASSWORD = (os.getenv("SENDER_PASSWORD") or "").replace(" ", "").strip()
-RECEIVER_EMAIL = (os.getenv("RECEIVER_EMAIL") or SENDER_EMAIL).strip()
+SMTP_SERVER = _get_config("SMTP_SERVER", "smtp.gmail.com")
+SMTP_PORT = int(_get_config("SMTP_PORT", "587"))
+SENDER_EMAIL = _get_config("SENDER_EMAIL")
+SENDER_PASSWORD = (_get_config("SENDER_PASSWORD") or _get_config("EMAIL_PASSWORD")).replace(" ", "")
+RECEIVER_EMAIL = _get_config("RECEIVER_EMAIL") or SENDER_EMAIL
 
-DEFAULT_SCHEDULED_TIME = os.getenv("SCHEDULED_TIME") or "07:30"
+DEFAULT_SCHEDULED_TIME = _get_config("SCHEDULED_TIME", "07:30")
 
 IST = timezone(timedelta(hours=5, minutes=30))
 REQUEST_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; WeatherNewsBot/1.0)"}
