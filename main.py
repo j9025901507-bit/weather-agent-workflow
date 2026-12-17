@@ -1,0 +1,655 @@
+import argparse
+import html
+import json
+import os
+import re
+import smtplib
+import sys
+import threading
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from pathlib import Path
+
+import requests
+from dotenv import load_dotenv
+
+# Load environment variables from .env when running locally
+load_dotenv()
+
+# -------- CONFIGURATION --------
+LOCATION_NAME = os.getenv("LOCATION_NAME", "Coimbatore, Tamil Nadu, India")
+LATITUDE = float(os.getenv("LATITUDE", "11.0168"))
+LONGITUDE = float(os.getenv("LONGITUDE", "76.9558"))
+
+GROQ_API_KEY = (os.getenv("GROQ_API_KEY") or "").strip()
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+
+SMTP_SERVER = os.getenv("SMTP_SERVER", "smtp.gmail.com")
+SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+SENDER_EMAIL = (os.getenv("SENDER_EMAIL") or "").strip()
+SENDER_PASSWORD = (os.getenv("SENDER_PASSWORD") or "").replace(" ", "").strip()
+RECEIVER_EMAIL = (os.getenv("RECEIVER_EMAIL") or "").strip()
+
+DEFAULT_SCHEDULED_TIME = os.getenv("SCHEDULED_TIME", "07:30")
+
+IST = timezone(timedelta(hours=5, minutes=30))
+REQUEST_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; WeatherNewsBot/1.0)"}
+
+WMO_CODES = {
+    0: ("Clear Sky", "☀️"),
+    1: ("Mainly Clear", "🌤️"),
+    2: ("Partly Cloudy", "⛅"),
+    3: ("Overcast", "☁️"),
+    45: ("Fog", "🌫️"),
+    48: ("Depositing Rime Fog", "🌫️"),
+    51: ("Light Drizzle", "🌦️"),
+    53: ("Moderate Drizzle", "🌦️"),
+    55: ("Dense Drizzle", "🌧️"),
+    61: ("Slight Rain", "🌦️"),
+    63: ("Moderate Rain", "🌧️"),
+    65: ("Heavy Rain", "🌧️"),
+    71: ("Slight Snow", "❄️"),
+    73: ("Moderate Snow", "❄️"),
+    75: ("Heavy Snow", "❄️"),
+    80: ("Slight Rain Showers", "🌦️"),
+    81: ("Moderate Rain Showers", "🌧️"),
+    82: ("Violent Rain Showers", "⛈️"),
+    95: ("Thunderstorm", "⛈️"),
+    96: ("Thunderstorm with Hail", "⛈️"),
+    99: ("Severe Thunderstorm", "⛈️"),
+}
+
+INTERNATIONAL_FEEDS = [
+    ("BBC World News", "https://feeds.bbci.co.uk/news/world/rss.xml"),
+    ("NPR World", "https://feeds.npr.org/1004/rss.xml"),
+    ("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml"),
+]
+
+INDIAN_FEEDS = [
+    ("The Hindu", "https://www.thehindu.com/news/national/feeder/default.rss"),
+    ("NDTV India", "https://feeds.feedburner.com/ndtvnews-india-news"),
+    ("Times of India", "https://timesofindia.indiatimes.com/rssfeeds/-2128936835.cms"),
+]
+
+
+def _now_hms():
+    """Return local HH:MM:SS timestamp for console status lines."""
+    return datetime.now().strftime("%H:%M:%S")
+
+
+def describe_weather(code):
+    """Return (condition_label, emoji) for an Open-Meteo WMO weather code."""
+    return WMO_CODES.get(code, ("Weather Update", "🌡️"))
+
+
+def _clean_text(raw_text, max_len=200):
+    """Strip HTML tags, unescape entities, and normalize whitespace."""
+    if not raw_text:
+        return ""
+    unescaped = html.unescape(raw_text)
+    stripped = re.sub(r"<[^>]+>", " ", unescaped)
+    normalized = re.sub(r"\s+", " ", stripped).strip()
+    if len(normalized) <= max_len:
+        return normalized
+    return normalized[: max_len - 3].rstrip() + "..."
+
+
+def geocode_city(city_name):
+    """Look up (latitude, longitude, display_label) for a city name."""
+    url = "https://geocoding-api.open-meteo.com/v1/search"
+    try:
+        response = requests.get(
+            url,
+            params={"name": city_name, "count": 1, "language": "en", "format": "json"},
+            timeout=15,
+        )
+        response.raise_for_status()
+        results = response.json().get("results") or []
+        if not results:
+            return None
+        top = results[0]
+        parts = [top.get("name"), top.get("admin1"), top.get("country")]
+        label = ", ".join(p for p in parts if p)
+        return top["latitude"], top["longitude"], label
+    except Exception as exc:
+        print(f"City lookup failed: {exc}")
+        return None
+
+
+# -------- WEATHER INFORMATION --------
+def fetch_current_weather(lat=LATITUDE, lon=LONGITUDE, location_label=LOCATION_NAME):
+    """Fetch current weather conditions from Open-Meteo."""
+    url = "https://api.open-meteo.com/v1/forecast"
+    params = {
+        "latitude": lat,
+        "longitude": lon,
+        "current": "temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code",
+        "timezone": "Asia/Kolkata",
+    }
+
+    try:
+        response = requests.get(url, params=params, timeout=20)
+        response.raise_for_status()
+        current = response.json().get("current") or {}
+        condition, emoji = describe_weather(current.get("weather_code"))
+        observed_at = datetime.now(IST).strftime("%A, %d %b %Y • %I:%M %p IST")
+        return {
+            "location": location_label,
+            "datetime": observed_at,
+            "temperature": current.get("temperature_2m", "N/A"),
+            "condition": condition,
+            "emoji": emoji,
+            "humidity": current.get("relative_humidity_2m", "N/A"),
+            "wind_speed": current.get("wind_speed_10m", "N/A"),
+            "error": None,
+        }
+    except Exception as exc:
+        print(f"Weather fetch failed: {exc}")
+        return {
+            "location": location_label,
+            "datetime": datetime.now(IST).strftime("%A, %d %b %Y • %I:%M %p IST"),
+            "temperature": "N/A",
+            "condition": "Unavailable",
+            "emoji": "⚠️",
+            "humidity": "N/A",
+            "wind_speed": "N/A",
+            "error": "Unable to fetch current weather data right now.",
+        }
+
+
+# -------- NEWS FETCHING --------
+def _parse_rss_items(xml_bytes, source_name, limit):
+    """Extract up to `limit` clean news items from RSS 2.0 or Atom XML."""
+    root = ET.fromstring(xml_bytes)
+    stories = []
+
+    for item in root.findall(".//item"):
+        title = _clean_text(item.findtext("title"), max_len=160)
+        link = (item.findtext("link") or "").strip()
+        desc = _clean_text(item.findtext("description"), max_len=210)
+        if not title or not link.startswith(("http://", "https://")):
+            continue
+        stories.append(
+            {
+                "headline": title,
+                "description": desc or "Read the full story at the source.",
+                "source": source_name,
+                "url": link,
+            }
+        )
+        if len(stories) == limit:
+            return stories
+
+    ns = {"atom": "http://www.w3.org/2005/Atom"}
+    for entry in root.findall(".//atom:entry", ns):
+        title = _clean_text(entry.findtext("atom:title", default="", namespaces=ns), max_len=160)
+        link_el = entry.find("atom:link", ns)
+        link = (link_el.attrib.get("href", "") if link_el is not None else "").strip()
+        desc = _clean_text(
+            entry.findtext("atom:summary", default="", namespaces=ns)
+            or entry.findtext("atom:content", default="", namespaces=ns),
+            max_len=210,
+        )
+        if not title or not link.startswith(("http://", "https://")):
+            continue
+        stories.append(
+            {
+                "headline": title,
+                "description": desc or "Read the full story at the source.",
+                "source": source_name,
+                "url": link,
+            }
+        )
+        if len(stories) == limit:
+            return stories
+
+    return stories
+
+
+def fetch_top_news(feeds, count=2, category_label="News"):
+    """Fetch exactly `count` top stories by trying reliable RSS feeds in order."""
+    for source_name, feed_url in feeds:
+        try:
+            response = requests.get(feed_url, headers=REQUEST_HEADERS, timeout=15)
+            response.raise_for_status()
+            items = _parse_rss_items(response.content, source_name, count)
+            if len(items) == count:
+                return items
+        except Exception as exc:
+            print(f"{category_label} feed failed ({source_name}): {exc}")
+    return []
+
+
+# -------- HTML EMAIL BUILDER --------
+def _render_news_cards(stories, empty_message):
+    """Render a list of news story dicts as responsive HTML cards."""
+    if not stories:
+        return (
+            '<div style="background:#fef2f2; border:1px solid #fecaca; border-radius:10px; '
+            f'padding:14px; color:#991b1b; font-size:14px;">{html.escape(empty_message)}</div>'
+        )
+
+    cards = []
+    for idx, story in enumerate(stories, start=1):
+        headline = html.escape(story["headline"])
+        desc = html.escape(story["description"])
+        source = html.escape(story["source"])
+        url = html.escape(story["url"], quote=True)
+        cards.append(
+            f"""
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:14px 16px; margin-bottom:12px;">
+              <div style="font-size:12px; font-weight:600; color:#2563eb; text-transform:uppercase; letter-spacing:0.04em;">
+                #{idx} &bull; {source}
+              </div>
+              <div style="font-size:15px; font-weight:700; color:#0f172a; margin:6px 0;">
+                <a href="{url}" style="color:#0f172a; text-decoration:none;">{headline}</a>
+              </div>
+              <p style="margin:0 0 10px 0; font-size:13px; line-height:1.55; color:#475569;">
+                {desc}
+              </p>
+              <a href="{url}" style="display:inline-block; font-size:13px; font-weight:600; color:#1d4ed8; text-decoration:none;">
+                Read full article &rarr;
+              </a>
+            </div>
+            """
+        )
+    return "".join(cards)
+
+
+def build_email_html(weather, international_news, indian_news):
+    """Build one responsive HTML email combining weather, international, and Indian news."""
+    location = html.escape(str(weather["location"]))
+    observed_at = html.escape(str(weather["datetime"]))
+    condition = html.escape(str(weather["condition"]))
+    emoji = weather["emoji"]
+
+    weather_error_html = ""
+    if weather.get("error"):
+        weather_error_html = (
+            '<div style="background:#fff7ed; border-left:4px solid #f59e0b; padding:10px 12px; '
+            f'margin-bottom:12px; font-size:13px; color:#9a3412;">{html.escape(weather["error"])}</div>'
+        )
+
+    intl_html = _render_news_cards(
+        international_news,
+        "International news is temporarily unavailable.",
+    )
+    india_html = _render_news_cards(
+        indian_news,
+        "Indian news is temporarily unavailable.",
+    )
+
+    return f"""\
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  </head>
+  <body style="font-family:'Segoe UI', Arial, sans-serif; background:#f1f5f9; margin:0; padding:16px; color:#1e293b;">
+    <div style="max-width:640px; margin:0 auto; background:#ffffff; border-radius:14px; overflow:hidden; box-shadow:0 4px 18px rgba(15,23,42,0.08);">
+      <div style="background:linear-gradient(135deg,#1d4ed8,#0284c7); color:#ffffff; padding:24px;">
+        <div style="font-size:13px; opacity:0.9;">{location}</div>
+        <h1 style="margin:6px 0 4px 0; font-size:22px; font-weight:700;">Daily Weather &amp; News Briefing</h1>
+        <div style="font-size:13px; opacity:0.9;">{observed_at}</div>
+      </div>
+
+      <div style="padding:22px 24px;">
+        <h2 style="margin:0 0 12px 0; font-size:17px; color:#0f172a; border-bottom:2px solid #e2e8f0; padding-bottom:6px;">
+          Current Weather
+        </h2>
+        {weather_error_html}
+        <table style="width:100%; border-collapse:collapse; margin-bottom:22px;">
+          <thead>
+            <tr style="background:#f8fafc;">
+              <th style="padding:10px; border:1px solid #e2e8f0; text-align:left; font-size:13px; color:#475569;">Metric</th>
+              <th style="padding:10px; border:1px solid #e2e8f0; text-align:left; font-size:13px; color:#475569;">Current Value</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px;">Location</td>
+              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px; font-weight:600;">{location}</td>
+            </tr>
+            <tr>
+              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px;">Date &amp; Time</td>
+              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px;">{observed_at}</td>
+            </tr>
+            <tr>
+              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px;">Temperature</td>
+              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px; font-weight:700; color:#1d4ed8;">{weather['temperature']} °C</td>
+            </tr>
+            <tr>
+              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px;">Weather Condition</td>
+              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px;">{emoji} {condition}</td>
+            </tr>
+            <tr>
+              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px;">Humidity</td>
+              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px;">{weather['humidity']} %</td>
+            </tr>
+            <tr>
+              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px;">Wind Speed</td>
+              <td style="padding:10px; border:1px solid #e2e8f0; font-size:14px;">{weather['wind_speed']} km/h</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h2 style="margin:0 0 12px 0; font-size:17px; color:#0f172a; border-bottom:2px solid #e2e8f0; padding-bottom:6px;">
+          International News
+        </h2>
+        {intl_html}
+
+        <h2 style="margin:20px 0 12px 0; font-size:17px; color:#0f172a; border-bottom:2px solid #e2e8f0; padding-bottom:6px;">
+          Indian News
+        </h2>
+        {india_html}
+
+        <p style="margin:20px 0 0 0; font-size:12px; color:#64748b; text-align:center;">
+          Automated Daily Weather &amp; News Briefing
+        </p>
+      </div>
+    </div>
+  </body>
+</html>
+"""
+
+
+# -------- GMAIL SMTP SENDING --------
+def send_email(html_body, location_label=LOCATION_NAME, recipient=RECEIVER_EMAIL):
+    """Send the combined HTML briefing using the configured Gmail SMTP settings."""
+    target_email = (recipient or RECEIVER_EMAIL).strip()
+    if not all([SENDER_EMAIL, SENDER_PASSWORD, target_email]):
+        print("Email configuration error: SENDER_EMAIL, SENDER_PASSWORD, or RECEIVER_EMAIL is missing.")
+        return False
+
+    date_str = datetime.now(IST).strftime("%Y-%m-%d")
+    subject = f"Daily Weather & News Briefing ({location_label}) - {date_str}"
+
+    msg = MIMEMultipart("alternative")
+    msg["From"] = SENDER_EMAIL
+    msg["To"] = target_email
+    msg["Subject"] = subject
+    msg.attach(MIMEText(html_body, "html"))
+
+    try:
+        try:
+            with smtplib.SMTP(SMTP_SERVER, SMTP_PORT, timeout=20) as server:
+                server.ehlo()
+                server.starttls()
+                server.ehlo()
+                server.login(SENDER_EMAIL, SENDER_PASSWORD)
+                server.send_message(msg)
+        except (smtplib.SMTPServerDisconnected, OSError):
+            with smtplib.SMTP_SSL(SMTP_SERVER, 465, timeout=20) as server:
+                server.login(SENDER_EMAIL, SENDER_PASSWORD)
+                server.send_message(msg)
+
+        print(f"[{_now_hms()}] Email sent successfully to {target_email}.")
+        return True
+    except Exception as exc:
+        print(f"Gmail SMTP error: {exc}")
+        return False
+
+
+def run_briefing(
+    lat=LATITUDE,
+    lon=LONGITUDE,
+    location_label=LOCATION_NAME,
+    dry_run=False,
+    save_html=None,
+    recipient=RECEIVER_EMAIL,
+):
+    """Fetch weather and news, build HTML briefing, and send or preview."""
+    weather = fetch_current_weather(lat=lat, lon=lon, location_label=location_label)
+    international_news = fetch_top_news(INTERNATIONAL_FEEDS, count=2, category_label="International news")
+    indian_news = fetch_top_news(INDIAN_FEEDS, count=2, category_label="Indian news")
+
+    print(
+        f"[{_now_hms()}] {weather['location']} | {weather['temperature']} °C, "
+        f"{weather['condition']}, Humidity {weather['humidity']}%, Wind {weather['wind_speed']} km/h"
+    )
+    print(f"[{_now_hms()}] News loaded: {len(international_news)} international, {len(indian_news)} Indian")
+
+    html_body = build_email_html(weather, international_news, indian_news)
+
+    if save_html:
+        Path(save_html).write_text(html_body, encoding="utf-8")
+        print(f"Saved HTML preview to {save_html}")
+
+    if dry_run:
+        print("Dry-run mode enabled: skipping SMTP email send.")
+        return True
+
+    return send_email(html_body, location_label=location_label, recipient=recipient)
+
+
+# -------- NATURAL LANGUAGE + INTERACTIVE MENU --------
+def _parse_instruction_local(instruction):
+    """Parse city, HH:MM schedule, and send intent locally without LLM."""
+    text = instruction.strip()
+    lower = text.lower()
+
+    time_match = re.search(r"\b([01]?\d|2[0-3]):([0-5]\d)\b", text)
+    scheduled_time = f"{int(time_match.group(1)):02d}:{time_match.group(2)}" if time_match else None
+
+    city_match = re.search(r"\b(?:in|for|at)\s+([A-Za-z][A-Za-z\s]{1,30}?)(?:\s+(?:at|to|and|now|every)\b|$)", text, re.I)
+    city = city_match.group(1).strip() if city_match else None
+    if city and city.lower() in {"morning", "evening", "night", "today"}:
+        city = None
+
+    action = "schedule" if scheduled_time and "send" not in lower else "send_now"
+    if any(word in lower for word in ("preview", "check only", "show", "display")) and "send" not in lower:
+        action = "preview"
+
+    return {"action": action, "city": city, "time": scheduled_time}
+
+
+def interpret_instruction(instruction):
+    """Interpret a natural-language user instruction via Groq (with local fallback)."""
+    if not GROQ_API_KEY:
+        return _parse_instruction_local(instruction)
+
+    prompt = (
+        "Extract intent from this Weather & News Email Agent instruction as strict JSON with keys: "
+        '"action" ("send_now" | "preview" | "schedule"), "city" (string or null), "time" ("HH:MM" 24h or null).\n'
+        f'Instruction: "{instruction}"'
+    )
+    try:
+        response = requests.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {GROQ_API_KEY}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": GROQ_MODEL,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0,
+                "max_tokens": 120,
+            },
+            timeout=15,
+        )
+        response.raise_for_status()
+        content = response.json()["choices"][0]["message"]["content"]
+        match = re.search(r"\{.*\}", content, re.S)
+        if match:
+            parsed = json.loads(match.group(0))
+            return {
+                "action": parsed.get("action") or "send_now",
+                "city": parsed.get("city"),
+                "time": parsed.get("time"),
+            }
+    except Exception:
+        pass
+    return _parse_instruction_local(instruction)
+
+
+class AutonomousAgent:
+    """Background daily scheduler for sending weather and news emails."""
+
+    def __init__(self):
+        self.scheduled_time = DEFAULT_SCHEDULED_TIME
+        self.lat = LATITUDE
+        self.lon = LONGITUDE
+        self.location_label = LOCATION_NAME
+        self._stop_event = threading.Event()
+        self._thread = None
+        self._last_sent_date = None
+
+    @property
+    def is_running(self):
+        return self._thread is not None and self._thread.is_alive()
+
+    def start(self):
+        """Start the autonomous email loop in a background thread."""
+        if self.is_running:
+            print(f"[{_now_hms()}] Email agent is already running (daily at {self.scheduled_time})")
+            return
+        self._stop_event.clear()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+        print(f"[{_now_hms()}] Email agent started (scheduled daily at {self.scheduled_time})")
+
+    def stop(self):
+        """Stop the autonomous email loop if active."""
+        if self.is_running:
+            self._stop_event.set()
+            self._thread.join(timeout=2)
+            self._thread = None
+            print(f"[{_now_hms()}] Email agent stopped")
+
+    def _loop(self):
+        while not self._stop_event.is_set():
+            now = datetime.now()
+            today_str = now.strftime("%Y-%m-%d")
+            if now.strftime("%H:%M") == self.scheduled_time and self._last_sent_date != today_str:
+                self._last_sent_date = today_str
+                run_briefing(lat=self.lat, lon=self.lon, location_label=self.location_label)
+            self._stop_event.wait(15)
+
+
+def run_interactive_console():
+    """Run the interactive AI Weather Agent console menu."""
+    agent = AutonomousAgent()
+
+    while True:
+        print("\n=====================================")
+        print("       AI WEATHER AGENT")
+        print("=====================================")
+        print("1. Enter natural-language instruction")
+        print("2. Set scheduled time & send weather")
+        print("3. Start autonomous email agent")
+        print("4. Exit")
+        print()
+
+        try:
+            choice = input("Select an option: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            agent.stop()
+            break
+
+        if choice == "1":
+            try:
+                instruction = input("Enter instruction: ").strip()
+            except (EOFError, KeyboardInterrupt):
+                continue
+            if not instruction:
+                continue
+
+            intent = interpret_instruction(instruction)
+            lat, lon, label = agent.lat, agent.lon, agent.location_label
+            if intent.get("city"):
+                geo = geocode_city(intent["city"])
+                if geo:
+                    lat, lon, label = geo
+                else:
+                    print(f"[{_now_hms()}] City '{intent['city']}' not found; using {label}.")
+
+            if intent.get("time"):
+                agent.scheduled_time = intent["time"]
+                print(f"[{_now_hms()}] Scheduled time updated to {agent.scheduled_time}")
+
+            if intent.get("action") == "preview":
+                run_briefing(lat=lat, lon=lon, location_label=label, dry_run=True)
+            elif intent.get("action") == "send_now":
+                run_briefing(lat=lat, lon=lon, location_label=label, dry_run=False)
+
+        elif choice == "2":
+            try:
+                new_time = input(f"Enter scheduled time (HH:MM, current {agent.scheduled_time}): ").strip()
+            except (EOFError, KeyboardInterrupt):
+                continue
+            if new_time:
+                if re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", new_time):
+                    hh, mm = new_time.split(":")
+                    agent.scheduled_time = f"{int(hh):02d}:{mm}"
+                    print(f"[{_now_hms()}] Scheduled time set to {agent.scheduled_time}")
+                else:
+                    print("Invalid time format. Use 24-hour HH:MM (e.g. 07:30).")
+                    continue
+            run_briefing(lat=agent.lat, lon=agent.lon, location_label=agent.location_label)
+
+        elif choice == "3":
+            agent.start()
+            print("Press Enter to stop the autonomous agent and return to menu...")
+            try:
+                input()
+            except (EOFError, KeyboardInterrupt):
+                print()
+            agent.stop()
+
+        elif choice == "4":
+            agent.stop()
+            print(f"[{_now_hms()}] Goodbye!")
+            break
+
+        else:
+            print("Invalid option. Please choose 1, 2, 3, or 4.")
+
+
+def parse_args():
+    """Parse CLI flags for headless GitHub Actions runs vs local console mode."""
+    parser = argparse.ArgumentParser(description="Automated Weather and News Email System")
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="Run once headlessly and exit (used by GitHub Actions)",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Fetch weather and news and verify HTML generation without sending email",
+    )
+    parser.add_argument(
+        "--interactive",
+        action="store_true",
+        help="Start the interactive terminal menu",
+    )
+    parser.add_argument(
+        "--save-html",
+        type=str,
+        default=None,
+        help="Optional file path to save the generated HTML email preview",
+    )
+    return parser.parse_args()
+
+
+def main():
+    """Run headless briefing in CI/flags or interactive console locally."""
+    args = parse_args()
+    dry_run = args.dry_run or os.getenv("DRY_RUN", "").strip().lower() in ("1", "true", "yes")
+    is_ci = os.getenv("GITHUB_ACTIONS", "").strip().lower() == "true"
+
+    if args.once or dry_run or is_ci or (not args.interactive and not sys.stdin.isatty()):
+        ok = run_briefing(dry_run=dry_run, save_html=args.save_html)
+        return 0 if ok else 1
+
+    run_interactive_console()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
