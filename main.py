@@ -19,18 +19,18 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # -------- CONFIGURATION --------
-LOCATION_NAME = os.getenv("LOCATION_NAME", "Coimbatore, Tamil Nadu, India")
-LATITUDE = float(os.getenv("LATITUDE", "11.0168"))
-LONGITUDE = float(os.getenv("LONGITUDE", "76.9558"))
+LOCATION_NAME = os.getenv("LOCATION_NAME") or "Coimbatore, Tamil Nadu, India"
+LATITUDE = float(os.getenv("LATITUDE") or "11.0168")
+LONGITUDE = float(os.getenv("LONGITUDE") or "76.9558")
 
 GROQ_API_KEY = (os.getenv("GROQ_API_KEY") or "").strip()
-GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+GROQ_MODEL = os.getenv("GROQ_MODEL") or "openai/gpt-oss-20b"
 
-SMTP_SERVER = os.getenv("SMTP_SERVER", "smtp.gmail.com")
-SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+SMTP_SERVER = os.getenv("SMTP_SERVER") or "smtp.gmail.com"
+SMTP_PORT = int(os.getenv("SMTP_PORT") or "587")
 SENDER_EMAIL = (os.getenv("SENDER_EMAIL") or "").strip()
 SENDER_PASSWORD = (os.getenv("SENDER_PASSWORD") or "").replace(" ", "").strip()
-RECEIVER_EMAIL = (os.getenv("RECEIVER_EMAIL") or "").strip()
+RECEIVER_EMAIL = (os.getenv("RECEIVER_EMAIL") or SENDER_EMAIL).strip()
 
 DEFAULT_SCHEDULED_TIME = os.getenv("SCHEDULED_TIME", "07:30")
 
@@ -359,9 +359,18 @@ def build_email_html(weather, international_news, indian_news):
 # -------- GMAIL SMTP SENDING --------
 def send_email(html_body, location_label=LOCATION_NAME, recipient=RECEIVER_EMAIL):
     """Send the combined HTML briefing using the configured Gmail SMTP settings."""
-    target_email = (recipient or RECEIVER_EMAIL).strip()
-    if not all([SENDER_EMAIL, SENDER_PASSWORD, target_email]):
-        print("Email configuration error: SENDER_EMAIL, SENDER_PASSWORD, or RECEIVER_EMAIL is missing.")
+    target_email = (recipient or RECEIVER_EMAIL or SENDER_EMAIL).strip()
+    missing = [
+        name
+        for name, val in [
+            ("SENDER_EMAIL", SENDER_EMAIL),
+            ("SENDER_PASSWORD", SENDER_PASSWORD),
+            ("RECEIVER_EMAIL", target_email),
+        ]
+        if not val
+    ]
+    if missing:
+        print(f"Email configuration error: missing {', '.join(missing)} in environment / GitHub Secrets.")
         return False
 
     date_str = datetime.now(IST).strftime("%Y-%m-%d")
@@ -375,14 +384,15 @@ def send_email(html_body, location_label=LOCATION_NAME, recipient=RECEIVER_EMAIL
 
     try:
         try:
-            with smtplib.SMTP(SMTP_SERVER, SMTP_PORT, timeout=20) as server:
+            with smtplib.SMTP(SMTP_SERVER, SMTP_PORT, timeout=10) as server:
                 server.ehlo()
                 server.starttls()
                 server.ehlo()
                 server.login(SENDER_EMAIL, SENDER_PASSWORD)
                 server.send_message(msg)
-        except (smtplib.SMTPServerDisconnected, OSError):
-            with smtplib.SMTP_SSL(SMTP_SERVER, 465, timeout=20) as server:
+        except (smtplib.SMTPServerDisconnected, OSError) as first_err:
+            print(f"Port {SMTP_PORT} failed ({first_err}); retrying via SSL port 465...")
+            with smtplib.SMTP_SSL(SMTP_SERVER, 465, timeout=15) as server:
                 server.login(SENDER_EMAIL, SENDER_PASSWORD)
                 server.send_message(msg)
 
