@@ -32,7 +32,7 @@ SENDER_EMAIL = (os.getenv("SENDER_EMAIL") or "").strip()
 SENDER_PASSWORD = (os.getenv("SENDER_PASSWORD") or "").replace(" ", "").strip()
 RECEIVER_EMAIL = (os.getenv("RECEIVER_EMAIL") or SENDER_EMAIL).strip()
 
-DEFAULT_SCHEDULED_TIME = os.getenv("SCHEDULED_TIME", "07:30")
+DEFAULT_SCHEDULED_TIME = os.getenv("SCHEDULED_TIME") or "07:30"
 
 IST = timezone(timedelta(hours=5, minutes=30))
 REQUEST_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; WeatherNewsBot/1.0)"}
@@ -212,7 +212,7 @@ def fetch_top_news(feeds, count=2, category_label="News"):
     """Fetch exactly `count` top stories by trying reliable RSS feeds in order."""
     for source_name, feed_url in feeds:
         try:
-            response = requests.get(feed_url, headers=REQUEST_HEADERS, timeout=15)
+            response = requests.get(feed_url, headers=REQUEST_HEADERS, timeout=8)
             response.raise_for_status()
             items = _parse_rss_items(response.content, source_name, count)
             if len(items) == count:
@@ -391,7 +391,7 @@ def send_email(html_body, location_label=LOCATION_NAME, recipient=RECEIVER_EMAIL
                 server.login(SENDER_EMAIL, SENDER_PASSWORD)
                 server.send_message(msg)
         except (smtplib.SMTPServerDisconnected, OSError) as first_err:
-            print(f"Port {SMTP_PORT} failed ({first_err}); retrying via SSL port 465...")
+            print(f"Port {SMTP_PORT} failed ({type(first_err).__name__}: {first_err}); retrying via SSL port 465...")
             with smtplib.SMTP_SSL(SMTP_SERVER, 465, timeout=15) as server:
                 server.login(SENDER_EMAIL, SENDER_PASSWORD)
                 server.send_message(msg)
@@ -399,7 +399,7 @@ def send_email(html_body, location_label=LOCATION_NAME, recipient=RECEIVER_EMAIL
         print(f"[{_now_hms()}] Email sent successfully to {target_email}.")
         return True
     except Exception as exc:
-        print(f"Gmail SMTP error: {exc}")
+        print(f"Gmail SMTP error ({type(exc).__name__}): {exc}")
         return False
 
 
