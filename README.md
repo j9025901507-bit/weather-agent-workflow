@@ -10,7 +10,8 @@ Sends a single combined daily HTML email containing **Coimbatore current weather
 - **GitHub Actions Automation:** Runs automatically at **07:30 AM IST** (`02:00 UTC` cron) and supports manual runs via `workflow_dispatch`.
 
 ## Project Structure
-- `main.py` — Main entry point (weather, international & Indian news, HTML email builder, Gmail SMTP sender)
+- `main.py` — Main entry point (weather, international & Indian news, HTML email builder, Gmail SMTP sender, local interactive menu)
+- `dashboard.py` & `dashboard.html` — Local glassmorphic web UI (`http://127.0.0.1:8000`) with city search, HTML email preview modal, and one-click email sending
 - `.github/workflows/weather_news.yml` — Scheduled (`0 2 * * *` UTC) and manual GitHub Actions workflow
 - `requirements.txt` — Python dependencies (`requests`, `python-dotenv`)
 - `.env.example` — Environment variable template for local runs
@@ -29,9 +30,13 @@ Sends a single combined daily HTML email containing **Coimbatore current weather
    ```bash
    python main.py --dry-run --save-html preview.html
    ```
-4. Send one real test email locally:
+4. Open the interactive terminal menu (or run `--once` headlessly):
    ```bash
    python main.py
+   ```
+5. Launch the local Web UI dashboard (`http://127.0.0.1:8000`):
+   ```bash
+   python dashboard.py
    ```
 
 ## GitHub Actions Setup
